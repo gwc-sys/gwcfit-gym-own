@@ -39,7 +39,14 @@ const memberFeatures = [
 const scrollToDemo = () => document.getElementById('demo')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
 function Logo() {
-  return <a href="#top" className="logo" aria-label="PulseFit home"><span className="logo-mark"><Zap size={17} fill="currentColor" /></span><span>pulsefit</span></a>;
+  return (
+    <a href="#top" className="logo" aria-label="PulseFit home">
+      <span className="logo-mark" style={{ background: 'rgba(252, 35, 94, 0.12)', border: '1px solid rgba(252, 35, 94, 0.28)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+        <img src="/pulsefit-logo.png" alt="PulseFit" width="22" height="22" style={{ objectFit: 'contain' }} />
+      </span>
+      <span>Pulse<span style={{ color: '#FC235E' }}>Fit</span></span>
+    </a>
+  );
 }
 
 function Nav({ session, checking, onLogin, onLogout, themeMode, resolvedTheme, onCycleTheme }) {

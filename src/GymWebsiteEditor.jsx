@@ -4,7 +4,7 @@ import { ownerApi } from './api';
 
 const EditingContext = createContext(null);
 export const useGymWebsiteEditor = () => useContext(EditingContext);
-const profileDefaults = {social_links:[],description:'',categories:[],facilities:[],gallery_photos:[],hero_photos:[],trainer_overrides:[],owner_overrides:[],hidden_trainer_ids:[],hidden_owner_ids:[]};
+const profileDefaults = {website_theme:'light',social_links:[],description:'',categories:[],facilities:[],gallery_photos:[],hero_photos:[],trainer_overrides:[],owner_overrides:[],hidden_trainer_ids:[],hidden_owner_ids:[]};
 
 export function GymWebsiteEditing({ gym, onSaved, children }) {
   const [editing,setEditing] = useState(false);
