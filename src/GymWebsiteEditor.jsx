@@ -1,12 +1,14 @@
-﻿import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Plus, Trash2, X } from 'lucide-react';
 import { ownerApi } from './api';
+import { useAuth } from './auth/AuthContext';
 
 const EditingContext = createContext(null);
 export const useGymWebsiteEditor = () => useContext(EditingContext);
 const profileDefaults = {website_theme:'light',social_links:[],description:'',categories:[],facilities:[],gallery_photos:[],hero_photos:[],trainer_overrides:[],owner_overrides:[],hidden_trainer_ids:[],hidden_owner_ids:[]};
 
 export function GymWebsiteEditing({ gym, onSaved, children }) {
+  const auth = useAuth();
   const [editing,setEditing] = useState(false);
   const [loginOpen,setLoginOpen] = useState(false);
   const [token,setToken] = useState('');
@@ -19,7 +21,17 @@ export function GymWebsiteEditing({ gym, onSaved, children }) {
   const [message,setMessage] = useState('');
   const headingRef = useRef(null);
   const barRef = useRef(null);
+  const autoStartedRef = useRef(false);
   const [barHeight,setBarHeight] = useState(76);
+  const activeSessionToken = useMemo(() => {
+    const user = auth?.session?.user;
+    if (!user || !auth?.session?.tokens?.access_token) return '';
+    if (user.role === 'super_admin' || (user.role === 'gym_owner' && user.gym_id === gym.id)) {
+      return auth.session.tokens.access_token;
+    }
+    return '';
+  }, [auth?.session, gym.id]);
+  const effectiveToken = token || activeSessionToken;
   useEffect(() => {
     if (!editing || !barRef.current) return;
     const observer = new ResizeObserver(entries => setBarHeight(entries[0].target.offsetHeight));
@@ -40,11 +52,23 @@ export function GymWebsiteEditing({ gym, onSaved, children }) {
     setData(result);setDraft({...profileDefaults,name:gym.name,address:gym.address,city:null,state:null,pincode:null,business_phone:gym.business_phone,business_email:gym.business_email,latitude:gym.latitude??null,longitude:gym.longitude??null,opening_hours:gym.opening_hours||{},...result.profile});setDirty(false);setEditing(true);setLoginOpen(false);setMessage('');
     window.scrollTo({top:0,behavior:'smooth'});
   };
+  useEffect(() => {
+    if (autoStartedRef.current || editing || !activeSessionToken) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('edit') === '1') {
+      autoStartedRef.current = true;
+      setBusy(true);
+      activate(activeSessionToken)
+        .then(() => setToken(activeSessionToken))
+        .catch((err) => setError(err.message))
+        .finally(() => setBusy(false));
+    }
+  }, [activeSessionToken, editing]);
   const start = async () => {
     setError('');setMessage('');
-    if (!token) {setLoginOpen(true);return;}
+    if (!effectiveToken) {setLoginOpen(true);return;}
     setBusy(true);
-    try {await activate(token);} catch(error) {setError(error.message);if(error.status===401){setToken('');setLoginOpen(true);}} finally {setBusy(false);}
+    try {await activate(effectiveToken);setToken(effectiveToken);} catch(error) {setError(error.message);if(error.status===401){setToken('');setLoginOpen(true);}} finally {setBusy(false);}
   };
   const signIn = async (event) => {
     event.preventDefault();setBusy(true);setError('');
@@ -58,13 +82,20 @@ export function GymWebsiteEditing({ gym, onSaved, children }) {
       if(draft.social_links.some(link=>!link.url.trim() || !/^https?:\/\//i.test(link.url))) throw new Error('Enter a full http:// or https:// URL for each social link, or remove the empty link.');
       if([...draft.gallery_photos,...draft.hero_photos].some(photo=>!photo.url.trim())) throw new Error('Add an image to each empty photo card, or remove the empty card before saving.');
       if(new TextEncoder().encode(JSON.stringify(draft)).length>950000) throw new Error('These uploads are too large to save together. Use image URLs for some photos.');
-      const updated=await ownerApi.saveGymWebsite(gym.id,draft,token);
+      const updated=await ownerApi.saveGymWebsite(gym.id,draft,effectiveToken);
       onSaved(updated);setEditing(false);setDirty(false);setMessage('Your website changes are saved.');
     }catch(error){setError(error.message);if(error.status===401){setToken('');setLoginOpen(true);setEditing(false);}}
     finally{setBusy(false);}
   };
   const cancel = () => {setDraft(null);setEditing(false);setDirty(false);setError('');setMessage('Changes cancelled. Your published website is unchanged.');};
-  const signOut = () => {ownerApi.logout(token).catch(()=>undefined);setToken('');setData(null);setDraft(null);setEditing(false);setDirty(false);setLoginOpen(false);setError('');setMessage('Signed out.');};
+  const signOut = () => {
+    if (activeSessionToken && auth?.logout) {
+      void auth.logout();
+    } else if (token) {
+      ownerApi.logout(token).catch(()=>undefined);
+    }
+    setToken('');setData(null);setDraft(null);setEditing(false);setDirty(false);setLoginOpen(false);setError('');setMessage('Signed out.');
+  };
   const upload = async (file,apply) => {
     if(!file)return;
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)){setError('Choose a PNG, JPEG or WebP image.');return;}
@@ -86,7 +117,7 @@ export function GymWebsiteEditing({ gym, onSaved, children }) {
 
 export default function GymWebsiteEditor() {
   const editor=useGymWebsiteEditor();
-  return <div className="gym-manage-area">{!editor.editing ? <button className="gym-site-edit-link" disabled={editor.busy} onClick={editor.start}>Manage gym website</button>:null}{editor.message ? <p role="status">{editor.message}</p>:null}{!editor.editing&&editor.error ? <p className="gym-inline-error" role="alert">{editor.error}</p>:null}{editor.loginOpen ? <form className="gym-inline-login" onSubmit={editor.signIn}><div><h3>Sign in to edit this website</h3><button type="button" aria-label="Close sign in" disabled={editor.busy} onClick={()=>editor.setLoginOpen(false)}><X size={18}/></button></div><p>For this gym's owner and super admins/developers.</p><label>Email<input name="email" type="email" autoComplete="username" required autoFocus/></label><label>Password<input name="password" type="password" autoComplete="current-password" required/></label><button className="gym-inline-primary" disabled={editor.busy}>{editor.busy?'Signing in…':'Sign in to edit'}</button></form>:null}</div>;
+  return <div className="gym-manage-area">{!editor.editing ? <button className="gym-site-edit-link" disabled={editor.busy} onClick={editor.start}>Manage gym website</button>:null}{editor.message ? <p role="status">{editor.message}</p>:null}{!editor.editing&&editor.error ? <p className="gym-inline-error" role="alert">{editor.error}</p>:null}{editor.loginOpen ? <form className="gym-inline-login" onSubmit={editor.signIn}><div><h3>Sign in to edit this website</h3><button type="button" aria-label="Close sign in" disabled={editor.busy} onClick={()=>editor.setLoginOpen(false)}><X size={18}/></button></div><p>Sign in with your gym owner account to edit this website.</p><label>Email<input name="email" type="email" autoComplete="username" required autoFocus/></label><label>Password<input name="password" type="password" autoComplete="current-password" required/></label><button className="gym-inline-primary" disabled={editor.busy}>{editor.busy?'Signing in…':'Sign in to edit'}</button></form>:null}</div>;
 }
 
 export function InlineDescription() {

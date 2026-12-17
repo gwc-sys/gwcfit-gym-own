@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { request } from '../src/api.js';
+import { ownerApi, request } from '../src/api.js';
 import { filterGyms, hasCoordinates } from '../src/directoryUtils.js';
 
 test('API reads JSON and attaches a request ID', async (t) => {
@@ -12,6 +12,20 @@ test('API reads JSON and attaches a request ID', async (t) => {
   assert.deepEqual(await request('/platform-plans/public'), [{ id: 'plan' }]);
 });
 
+test('ownerApi exposes only public and gym-owner website methods (no developer/super-admin console)', async (t) => {
+  let calledUrl = '';
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calledUrl = url;
+    return new Response(JSON.stringify({ user: {}, tokens: {} }), { status: 200 });
+  });
+  await ownerApi.login('owner@example.com', 'secret123');
+  assert.equal(calledUrl, '/api/v1/auth/login');
+
+  for (const removed of ['inquiries', 'invitations', 'gyms', 'freeTrials', 'loginEvents', 'setGymSubscription', 'plans', 'updatePlan']) {
+    assert.equal(ownerApi[removed], undefined, `Expected ${removed} to be removed from ownerApi`);
+  }
+});
+
 test('validation failures retain the useful field message', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({
     detail: [{ loc: ['body', 'email'], msg: 'Enter a valid email' }],
@@ -21,17 +35,17 @@ test('validation failures retain the useful field message', async (t) => {
 
 test('non-JSON server errors are safe and preserve HTTP status', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response('<html>proxy error</html>', { status: 502 }));
-  await assert.rejects(request('/developer/gyms'), (error) => error.status === 502 && !error.message.includes('<html>'));
+  await assert.rejects(request('/gyms/public/directory'), (error) => error.status === 502 && !error.message.includes('<html>'));
 });
 
 test('a successful HTML fallback is rejected instead of becoming empty application data', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response('<html>app</html>', { status: 200 }));
-  await assert.rejects(request('/developer/gyms'), /unexpected response/);
+  await assert.rejects(request('/gyms/public/directory'), /unexpected response/);
 });
 
 test('network errors give a useful retry message', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Failed to fetch'); });
-  await assert.rejects(request('/developer/gyms'), /Check your connection/);
+  await assert.rejects(request('/gyms/public/directory'), /Check your connection/);
 });
 
 test('a hung request times out instead of leaving save controls busy forever', async (t) => {
@@ -40,7 +54,7 @@ test('a hung request times out instead of leaving save controls busy forever', a
   t.mock.method(globalThis, 'fetch', (_url, { signal }) => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
   }));
-  await assert.rejects(request('/developer/gyms'), (error) => error.code === 'REQUEST_TIMEOUT');
+  await assert.rejects(request('/gyms/public/directory'), (error) => error.code === 'REQUEST_TIMEOUT');
 });
 
 test('caller cancellation remains distinguishable from a timeout', async (t) => {
@@ -50,7 +64,7 @@ test('caller cancellation remains distinguishable from a timeout', async (t) => 
     assert.equal(signal.aborted, true);
     throw new DOMException('Aborted', 'AbortError');
   });
-  await assert.rejects(request('/developer/gyms', { signal: controller.signal }), (error) => error.name === 'AbortError');
+  await assert.rejects(request('/gyms/public/directory', { signal: controller.signal }), (error) => error.name === 'AbortError');
 });
 
 test('session expiry identifies the failed session, and wrong login credentials do not expire it', async (t) => {
@@ -59,7 +73,7 @@ test('session expiry identifies the failed session, and wrong login credentials 
   globalThis.window = { dispatchEvent: (event) => events.push(event) };
   t.after(() => { if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow; });
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ detail: 'Expired' }), { status: 401 }));
-  await assert.rejects(request('/developer/gyms', { headers: { Authorization: 'Bearer old-test-session' } }));
+  await assert.rejects(request('/gyms/gym-1/website', { headers: { Authorization: 'Bearer old-test-session' } }));
   await assert.rejects(request('/auth/login', { method: 'POST' }));
   assert.equal(events.length, 1);
   assert.equal(events[0].detail.authorization, 'Bearer old-test-session');

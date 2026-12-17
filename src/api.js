@@ -12,6 +12,7 @@ export async function request(path, options = {}) {
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
+      credentials: options.credentials || 'include',
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
@@ -72,6 +73,9 @@ export const ownerApi = {
   publicGymWebsite(gymId) {
     return request(`/gyms/public/${encodeURIComponent(gymId)}/website`);
   },
+  submitGymWebsiteInquiry(gymId, payload) {
+    return request(`/gyms/public/${encodeURIComponent(gymId)}/inquiries`, { method: 'POST', body: JSON.stringify(payload) });
+  },
   gymWebsiteEditor(gymId, token) {
     return request(`/gyms/${encodeURIComponent(gymId)}/website`, { headers: { Authorization: `Bearer ${token}` } });
   },
@@ -82,47 +86,7 @@ export const ownerApi = {
     const params = location ? `?latitude=${encodeURIComponent(location.latitude)}&longitude=${encodeURIComponent(location.longitude)}` : '';
     return request(`/gyms/public/directory${params}`);
   },
-  plans(accessToken) {
-    return request('/platform-plans', { headers: { Authorization: `Bearer ${accessToken}` } });
-  },
-  updatePlan(planId, changes, accessToken) {
-    return request(`/platform-plans/${planId}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify(changes),
-    });
-  },
   submitInquiry(payload) {
     return request('/gym-inquiries', { method: 'POST', body: JSON.stringify(payload) });
-  },
-  inquiries(accessToken) {
-    return request('/developer/inquiries', { headers: { Authorization: `Bearer ${accessToken}` } });
-  },
-  invitations(accessToken) {
-    return request('/invitations', { headers: { Authorization: `Bearer ${accessToken}` } });
-  },
-  updateInquiry(inquiryId, changes, accessToken) {
-    return request(`/developer/inquiries/${inquiryId}`, {
-      method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}` }, body: JSON.stringify(changes),
-    });
-  },
-  inviteInquiry(inquiryId, accessToken) {
-    return request(`/developer/inquiries/${inquiryId}/invite`, {
-      method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
-    });
-  },
-  gyms(accessToken) {
-    return request('/developer/gyms', { headers: { Authorization: `Bearer ${accessToken}` } });
-  },
-  freeTrials(accessToken) {
-    return request('/developer/free-trials', { headers: { Authorization: `Bearer ${accessToken}` } });
-  },
-  loginEvents(accessToken) {
-    return request('/developer/login-events?limit=100', { headers: { Authorization: `Bearer ${accessToken}` } });
-  },
-  setGymSubscription(gymId, payload, accessToken) {
-    return request(`/developer/gyms/${gymId}/subscription`, {
-      method: 'PATCH', headers: { Authorization: `Bearer ${accessToken}` }, body: JSON.stringify(payload),
-    });
   },
 };
